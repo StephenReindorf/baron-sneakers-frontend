@@ -32,6 +32,7 @@ const PRODUCT_COLORS = new Set(Object.keys(PRODUCT_COLOR_VALUES));
 const WA = process.env.WHATSAPP_NUMBER || '233000000000';
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN;
 const WHOLESALE_CODE = process.env.WHOLESALE_ACCESS_CODE || (PRODUCTION ? null : 'WHOLESALE-DEV');
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY || '';
 const memoryMode = process.env.DEV_MEMORY_DB === 'true';
 const dbMode = !memoryMode;
 const db = dbMode ? require('./db') : null;
@@ -831,6 +832,85 @@ app.patch('/api/admin/settings', adminOnly, async (req, res) => {
   if (dbMode) await persistSettings(settings.rate, settings.holidays);
   audit(req.session.admin, 'settings_updated', 'settings', null, { previous, current: { rate: settings.rate, holidays: settings.holidays } });
   res.json({ rate: settings.rate, holidays: settings.holidays });
+});
+
+function adminKeyOk(req) {
+  return Boolean(ADMIN_API_KEY) && safeEqual(String(req.get('x-admin-key') || ''), ADMIN_API_KEY);
+}
+
+function normalizeSizesInput(sizes) {
+  if (Array.isArray(sizes)) {
+    const obj = {};
+    for (const item of sizes) {
+      const size = Number(item?.size ?? item?.eu ?? item?.uk);
+      const qty = Number(item?.stock ?? item?.quantity ?? item?.qty);
+      if (Number.isInteger(size) && Number.isInteger(qty)) obj[size] = qty;
+    }
+    return obj;
+  }
+  if (typeof sizes === 'string') {
+    const obj = {};
+    for (const part of sizes.split(',')) {
+      const [size, qty] = part.trim().split(':').map(Number);
+      if (Number.isInteger(size) && Number.isInteger(qty)) obj[size] = qty;
+    }
+    return obj;
+  }
+  return sizes;
+}
+
+async function fetchProductImage(imageUrls) {
+  const urls = (Array.isArray(imageUrls) ? imageUrls : [imageUrls]).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+  for (const url of urls.slice(0, 3)) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) continue;
+      const type = String(response.headers.get('content-type') || '');
+      if (!type.startsWith('image/')) continue;
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (!buffer.length || buffer.length > 5 * 1024 * 1024) continue;
+      const webp = await sharp(buffer, { failOn: 'warning', limitInputPixels: 40_000_000 }).rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+      return webp;
+    } catch { /* try next url */ }
+  }
+  return null;
+}
+
+app.post('/api/admin/import', limiter(30), async (req, res) => {
+  if (!adminKeyOk(req)) return res.status(401).json({ error: 'Invalid admin key.' });
+  const body = req.body || {};
+  const { error, fields } = parseProductBody({
+    name: body.name, brand: body.brand, colorway: body.colorway,
+    primaryColor: body.primaryColor ?? body.primary_color,
+    accentColor: body.accentColor ?? body.accent_color,
+    costCfa: body.costCfa ?? body.cost_cfa,
+    fit: body.fit ?? body.description, shift: body.shift,
+    sizes: normalizeSizesInput(body.sizes ?? body.stock),
+    onRequest: body.onRequest ?? body.on_request,
+    exclusive: body.exclusive
+  });
+  if (error) return res.status(400).json({ error });
+  const product = { id: null, dbId: null, ...fields, img: null };
+  if (dbMode) {
+    product.dbId = await persistProduct(product);
+    product.id = product.dbId;
+  } else {
+    product.id = nextProductId++;
+  }
+  const image = await fetchProductImage(body.imageUrls ?? body.images ?? body.imageUrl);
+  if (image) {
+    if (dbMode) {
+      await persistProductImage(product.dbId, image, 'image/webp');
+      product.img = `/api/products/${product.dbId}/image`;
+    } else {
+      const name = `${crypto.randomUUID()}.webp`;
+      await fs.promises.writeFile(path.join(UPLOAD_DIR, name), image);
+      product.img = `assets/uploads/${name}`;
+    }
+  }
+  products.push(product);
+  audit('automation', 'product_imported', 'product', product.id, { name: product.name, cost_cfa: product.cost_cfa, source: 'n8n' });
+  res.status(201).json({ id: product.id, name: product.name, retail: pricing(product.cost_cfa).retail, wholesale: pricing(product.cost_cfa).wholesale });
 });
 
 app.post('/api/admin/products', adminOnly, imageUpload, async (req, res) => {
