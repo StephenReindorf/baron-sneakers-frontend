@@ -196,3 +196,6 @@ body.inv :focus-visible{outline-color:#fff}
 .request-section{border-top:1px solid var(--g2);margin-top:24px;padding-top:20px}
 .request-form{max-width:520px}
 textarea{width:100%;font:inherit;color:var(--k);background:var(--g1);border:1px solid var(--g2);border-radius:12px;padding:12px 14px;margin:6px 0;resize:vertical}
+.cw-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-top:1px dashed var(--g2);margin-top:8px}
+.cw-row input,.cw-row select{width:auto;flex:1;min-width:140px;margin:0}
+.cw-row .chip{flex:0 0 auto}
