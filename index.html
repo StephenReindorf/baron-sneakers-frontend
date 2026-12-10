@@ -23,7 +23,9 @@ const inStock=p=>Object.entries(p.sizes).filter(([,n])=>n>0).map(([s])=>+s).sort
 const pairsLeft=p=>Object.values(p.sizes).reduce((a,n)=>a+n,0);
 const sizeRange=p=>{const s=inStock(p);return s.length?(s.length>1?`EU ${s[0]}–${s[s.length-1]}`:`EU ${s[0]} only`):''};
 const filtered=()=>brand!='All'||q||sizeF||colorF||stockOnly||sort!='featured';
-const order={featured:(a,b)=>a.sold-b.sold,low:(a,b)=>a.sold-b.sold||a.retail-b.retail,high:(a,b)=>a.sold-b.sold||b.retail-a.retail,name:(a,b)=>a.name.localeCompare(b.name)};
+const todayKey=new Date().toISOString().slice(0,10);
+const dailyRank=p=>{let h=2166136261;const s=todayKey+':'+p.id;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0};
+const order={featured:(a,b)=>a.sold-b.sold||dailyRank(a)-dailyRank(b),low:(a,b)=>a.sold-b.sold||a.retail-b.retail,high:(a,b)=>a.sold-b.sold||b.retail-a.retail,name:(a,b)=>a.name.localeCompare(b.name)};
 function results(){const term=searchText(q);return P.map((p,i)=>[p,i]).filter(([p])=>(brand=='All'||(brand=='Exclusive'?(p.exclusive===true||p.brand=='Exclusive'):p.brand==brand))&&(!term||searchText(`${p.brand} ${p.name} ${p.colorway}`).includes(term))&&(!sizeF||(p.sizes[sizeF]||0)>0)&&(!colorF||p.primary_color==colorF||p.accent_color==colorF)&&(!stockOnly||!p.sold)).sort(([a,i],[b,j])=>(order[sort]||order.featured)(a,b)||i-j).map(([p])=>p)}
 function syncUrl(){const u=new URLSearchParams();if(q)u.set('q',q);if(brand!='All')u.set('brand',brand);if(sizeF)u.set('size',sizeF);if(colorF)u.set('color',colorF);if(sort!='featured')u.set('sort',sort);if(stockOnly)u.set('stock','1');if(viewing)u.set('p',viewing);const s=u.toString();history.replaceState(null,'',s?`?${s}`:location.pathname)}
 function setFilter(fn){fn();shown=PAGE;draw()}
