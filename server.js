@@ -583,6 +583,20 @@ for (const page of ['index', 'wholesale', 'track', 'admin']) {
   app.get(`/${page}.html`, (req, res) => res.sendFile(path.join(ROOT, `${page}.html`)));
 }
 
+const siteBase = (req) => (process.env.ALLOWED_ORIGIN || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+
+app.get('/sitemap.xml', (req, res) => {
+  const base = siteBase(req);
+  const pages = ['', 'wholesale.html', 'track.html', ...products.map((p) => `?p=${p.id}`)];
+  const body = pages.map((u) => `  <url><loc>${base}/${u}</loc></url>`).join('\n');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>`);
+});
+
+app.get('/robots.txt', (req, res) => {
+  const base = siteBase(req);
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin.html\nSitemap: ${base}/sitemap.xml\n`);
+});
+
 app.get('/api/products', (req, res) => res.json(products.map((product) => publicProduct(product))));
 
 app.get('/api/catalogue-options', (req, res) => {
